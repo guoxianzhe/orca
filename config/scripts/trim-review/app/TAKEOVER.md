@@ -298,3 +298,6 @@ Written before the run. Question: why is "from itself" slower? It differs from "
 fixup2 is v1.4.326 -> TAKE2, mainself is TAKE -> main without the fix. Read per round, by the time of the first open, whether each is nearer to fixself or to fixup:
 fixup2 near fixself in at least 2 of 3 rounds: the package TAKE2. mainself near fixself in at least 2 of 3: the version it starts from, whatever Orca comes next.
 Neither: the fix going from itself, our share, to be looked into. Both, or fixself not slower this time: undecided.
+
+Result (52912754409): undecided by the reading above, since "from itself" was not slower this time: 10.6, 8.8 and 6.2 s against 13.0, 12.8 and 8.0 s for v1.4.328. All 12 takeovers happened at the first open.
+The difference seen in rounds 245 to 247 did not come back.
