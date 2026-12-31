@@ -1,0 +1,262 @@
+name: Windows desktop account check
+
+on:
+  push:
+    branches:
+      - win-claude-restart-check
+
+permissions:
+  contents: read
+
+jobs:
+  win-hourly:
+    name: Windows x64 hourly (6b-claude x5 + 6c)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verify packaged hourly build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $workDir = 'C:\work\orca-check'
+          $pkgDir = Join-Path $workDir 'pkg'
+          $outDir = Join-Path $workDir 'results'
+          New-Item -ItemType Directory -Force -Path $workDir, $pkgDir, $outDir | Out-Null
+
+          $v = '1.4.329-hourly.202612310401'
+          $setup = Join-Path $workDir 'orca-windows-setup.exe'
+          Invoke-WebRequest -Uri "https://github.com/stablyai/orca-hourly/releases/download/v$v/orca-windows-setup.exe" -OutFile $setup
+          $sha256 = (Get-FileHash -Path $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sha512 = [Convert]::ToBase64String([System.Security.Cryptography.SHA512]::Create().ComputeHash([System.IO.File]::ReadAllBytes($setup)))
+          $expected512 = '1jQDLCujOVLZK8E+0ZtzHfpgEv5xKMspv+DT76OU1A22eFK9DU8o9A8Q3HUsffZZdrVBuH0eqUCvU4hgP3sAvQ=='
+          if ($sha512 -ne $expected512) { throw "SHA-512 mismatch: got=$sha512 expected=$expected512" }
+
+          & 7z x -y "-o$pkgDir" $setup | Out-Null
+          $inner = Join-Path $pkgDir '$PLUGINSDIR\app-64.7z'
+          if (Test-Path $inner) {
+            & 7z x -y "-o$pkgDir" $inner | Out-Null
+          }
+          $exe = Join-Path $pkgDir 'Orca.exe'
+          $hostBin = Join-Path $pkgDir 'resources\bin\orca-terminal-host.exe'
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          if (-not (Test-Path $hostBin)) { throw "Missing $hostBin" }
+          $hostSha = (Get-FileHash -Path $hostBin -Algorithm SHA256).Hash.ToLowerInvariant()
+          "build=v$v`nsetup_sha256=$sha256`nsetup_sha512=$sha512`nterm_host_sha256=$hostSha" | Set-Content (Join-Path $outDir 'checksums.txt')
+          "ELECTRON_BIN=$exe" >> $env:GITHUB_ENV
+          "TERM_HOST_BIN=$hostBin" >> $env:GITHUB_ENV
+          "TERM_HOST_SHA=$hostSha" >> $env:GITHUB_ENV
+
+      - name: Build native stand-ins and configure firewall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $workDir = 'C:\work\orca-check'
+          $binDir = Join-Path $workDir 'bin'
+          $outDir = Join-Path $workDir 'results'
+          New-Item -ItemType Directory -Force -Path $binDir, $outDir | Out-Null
+
+          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $nodeExe = (Get-Command node.exe).Source
+          Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $binDir 'run-agy.exe') -Force
+          Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $binDir 'run-codex.exe') -Force
+          Copy-Item -LiteralPath '.check-harness\standin-agy.mjs' -Destination (Join-Path $binDir 'standin-agy.mjs') -Force
+          Copy-Item -LiteralPath '.check-harness\standin-codex.mjs' -Destination (Join-Path $binDir 'standin-codex.mjs') -Force
+
+          & $csc /nologo /optimize "/out:$binDir\cred-tool.exe" '.check-harness\cred-tool.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'csc cred-tool failed' }
+          & $csc /nologo /optimize /define:AGENT_AGY "/out:$binDir\agy.exe" '.check-harness\shim.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'csc agy failed' }
+          & $csc /nologo /optimize /define:AGENT_CODEX "/out:$binDir\codex.exe" '.check-harness\shim.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'csc codex failed' }
+          # Native claude.exe with NO run-claude.exe child process
+          & $csc /nologo /optimize /r:System.Web.Extensions.dll "/out:$binDir\claude.exe" '.check-harness\standin-claude.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'csc native claude.exe failed' }
+
+          # Exit-127 stub for other agent CLI names
+          $stubSrc = Join-Path $workDir 'stub.cs'
+          'class S { static int Main() { return 127; } }' | Set-Content $stubSrc
+          $stubExe = Join-Path $workDir 'stub.exe'
+          & $csc /nologo /optimize "/out:$stubExe" $stubSrc
+          foreach ($name in @('gemini','opencode','cursor-agent','aider','amp','droid','goose','kiro','qwen','cline','rovo','pi','copilot','grok','muse','codebuddy','trae','aug','zcode','cn','acli','vibe','windsurf')) {
+            Copy-Item -LiteralPath $stubExe -Destination (Join-Path $binDir "$name.exe") -Force
+          }
+
+          $env:PATH = "$binDir;$env:PATH"
+          $proof = @()
+          foreach ($cmd in @('agy','codex','claude')) {
+            $found = (Get-Command $cmd).Source
+            if (-not $found.StartsWith($binDir, [System.StringComparison]::OrdinalIgnoreCase)) { throw "$cmd resolved outside stand-in dir: $found" }
+            $ver = & $found --version
+            $proof += "$cmd => $found ($ver)"
+          }
+          $proof | Set-Content (Join-Path $outDir 'standin-proof.txt')
+
+          New-NetFirewallRule -DisplayName 'CheckBlockAppOut' -Direction Outbound -Program $env:ELECTRON_BIN -Action Block -RemoteAddress 0.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255 | Out-Null
+
+          npm --prefix $workDir install --no-save playwright-core@1.52.0 | Out-Null
+
+      - name: Run 6b-claude x5 and 6c on hourly
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $workDir = 'C:\work\orca-check'
+          $env:NODE_PATH = Join-Path $workDir 'node_modules'
+          $env:CHECK_BUILD_LABEL = 'v1.4.329-hourly.202612310401'
+          $env:CHECK_RUN_6C = '1'
+          $env:CHECK_CLAUDE_TRIES = '5'
+          $env:CHECK_ELECTRON_BIN = $env:ELECTRON_BIN
+          $env:CHECK_TERM_HOST_BIN = $env:TERM_HOST_BIN
+          $env:CHECK_TERM_HOST_SHA = $env:TERM_HOST_SHA
+          $env:CHECK_BIN_DIR = Join-Path $workDir 'bin'
+          $env:CHECK_WORK_DIR = $workDir
+          $env:CHECK_OUT_DIR = Join-Path $workDir 'results'
+          $env:CHECK_NODE_BIN = (Get-Command node.exe).Source
+          node .check-harness\run-win-claude-check.mjs
+
+      - name: Clean disposable credentials and firewall
+        if: always()
+        shell: pwsh
+        run: |
+          $tool = 'C:\work\orca-check\bin\cred-tool.exe'
+          if (Test-Path $tool) {
+            & $tool delete gemini:antigravity | Out-Null
+            & $tool delete gemini:antigravity-unified | Out-Null
+            & $tool status | Set-Content 'C:\work\orca-check\results\cred-after.txt'
+          }
+          Remove-NetFirewallRule -DisplayName 'CheckBlockAppOut' -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-win-hourly
+          path: C:\work\orca-check\results
+
+  win-v14328:
+    name: Windows x64 v1.4.328 (6b-claude x5)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verify packaged v1.4.328 build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $workDir = 'C:\work\orca-check'
+          $pkgDir = Join-Path $workDir 'pkg'
+          $outDir = Join-Path $workDir 'results'
+          New-Item -ItemType Directory -Force -Path $workDir, $pkgDir, $outDir | Out-Null
+
+          $setup = Join-Path $workDir 'orca-windows-setup.exe'
+          Invoke-WebRequest -Uri 'https://github.com/stablyai/orca/releases/download/v1.4.328/orca-windows-setup.exe' -OutFile $setup
+          $sha256 = (Get-FileHash -Path $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sha512 = [Convert]::ToBase64String([System.Security.Cryptography.SHA512]::Create().ComputeHash([System.IO.File]::ReadAllBytes($setup)))
+          $expected512 = '/pTfmJ9M+NusDeNXt+3ZQ2XkFwU2ozi89m0MCWMQ5fafyDQHbzcU/LhLTKK3z5p+aemlomRJGveEfEpRQ/QEww=='
+          if ($sha512 -ne $expected512) { throw "SHA-512 mismatch: got=$sha512 expected=$expected512" }
+
+          & 7z x -y "-o$pkgDir" $setup | Out-Null
+          $inner = Join-Path $pkgDir '$PLUGINSDIR\app-64.7z'
+          if (Test-Path $inner) {
+            & 7z x -y "-o$pkgDir" $inner | Out-Null
+          }
+          $exe = Join-Path $pkgDir 'Orca.exe'
+          $hostBin = Join-Path $pkgDir 'resources\bin\orca-terminal-host.exe'
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          if (-not (Test-Path $hostBin)) { throw "Missing $hostBin" }
+          $hostSha = (Get-FileHash -Path $hostBin -Algorithm SHA256).Hash.ToLowerInvariant()
+          "build=v1.4.328`nsetup_sha256=$sha256`nsetup_sha512=$sha512`nterm_host_sha256=$hostSha" | Set-Content (Join-Path $outDir 'checksums.txt')
+          "ELECTRON_BIN=$exe" >> $env:GITHUB_ENV
+          "TERM_HOST_BIN=$hostBin" >> $env:GITHUB_ENV
+          "TERM_HOST_SHA=$hostSha" >> $env:GITHUB_ENV
+
+      - name: Build native stand-ins and configure firewall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $workDir = 'C:\work\orca-check'
+          $binDir = Join-Path $workDir 'bin'
+          $outDir = Join-Path $workDir 'results'
+          New-Item -ItemType Directory -Force -Path $binDir, $outDir | Out-Null
+
+          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $nodeExe = (Get-Command node.exe).Source
+          Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $binDir 'run-agy.exe') -Force
+          Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $binDir 'run-codex.exe') -Force
+          Copy-Item -LiteralPath '.check-harness\standin-agy.mjs' -Destination (Join-Path $binDir 'standin-agy.mjs') -Force
+          Copy-Item -LiteralPath '.check-harness\standin-codex.mjs' -Destination (Join-Path $binDir 'standin-codex.mjs') -Force
+
+          & $csc /nologo /optimize "/out:$binDir\cred-tool.exe" '.check-harness\cred-tool.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'csc cred-tool failed' }
+          & $csc /nologo /optimize /define:AGENT_AGY "/out:$binDir\agy.exe" '.check-harness\shim.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'csc agy failed' }
+          & $csc /nologo /optimize /define:AGENT_CODEX "/out:$binDir\codex.exe" '.check-harness\shim.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'csc codex failed' }
+          # Native claude.exe with NO run-claude.exe child process
+          & $csc /nologo /optimize /r:System.Web.Extensions.dll "/out:$binDir\claude.exe" '.check-harness\standin-claude.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'csc native claude.exe failed' }
+
+          $stubSrc = Join-Path $workDir 'stub.cs'
+          'class S { static int Main() { return 127; } }' | Set-Content $stubSrc
+          $stubExe = Join-Path $workDir 'stub.exe'
+          & $csc /nologo /optimize "/out:$stubExe" $stubSrc
+          foreach ($name in @('gemini','opencode','cursor-agent','aider','amp','droid','goose','kiro','qwen','cline','rovo','pi','copilot','grok','muse','codebuddy','trae','aug','zcode','cn','acli','vibe','windsurf')) {
+            Copy-Item -LiteralPath $stubExe -Destination (Join-Path $binDir "$name.exe") -Force
+          }
+
+          $env:PATH = "$binDir;$env:PATH"
+          $proof = @()
+          foreach ($cmd in @('agy','codex','claude')) {
+            $found = (Get-Command $cmd).Source
+            if (-not $found.StartsWith($binDir, [System.StringComparison]::OrdinalIgnoreCase)) { throw "$cmd resolved outside stand-in dir: $found" }
+            $ver = & $found --version
+            $proof += "$cmd => $found ($ver)"
+          }
+          $proof | Set-Content (Join-Path $outDir 'standin-proof.txt')
+
+          New-NetFirewallRule -DisplayName 'CheckBlockAppOut' -Direction Outbound -Program $env:ELECTRON_BIN -Action Block -RemoteAddress 0.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255 | Out-Null
+
+          npm --prefix $workDir install --no-save playwright-core@1.52.0 | Out-Null
+
+      - name: Run 6b-claude x5 on v1.4.328
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $workDir = 'C:\work\orca-check'
+          $env:NODE_PATH = Join-Path $workDir 'node_modules'
+          $env:CHECK_BUILD_LABEL = 'v1.4.328'
+          $env:CHECK_RUN_6C = '0'
+          $env:CHECK_CLAUDE_TRIES = '5'
+          $env:CHECK_ELECTRON_BIN = $env:ELECTRON_BIN
+          $env:CHECK_TERM_HOST_BIN = $env:TERM_HOST_BIN
+          $env:CHECK_TERM_HOST_SHA = $env:TERM_HOST_SHA
+          $env:CHECK_BIN_DIR = Join-Path $workDir 'bin'
+          $env:CHECK_WORK_DIR = $workDir
+          $env:CHECK_OUT_DIR = Join-Path $workDir 'results'
+          $env:CHECK_NODE_BIN = (Get-Command node.exe).Source
+          node .check-harness\run-win-claude-check.mjs
+
+      - name: Clean disposable credentials and firewall
+        if: always()
+        shell: pwsh
+        run: |
+          $tool = 'C:\work\orca-check\bin\cred-tool.exe'
+          if (Test-Path $tool) {
+            & $tool delete gemini:antigravity | Out-Null
+            & $tool delete gemini:antigravity-unified | Out-Null
+            & $tool status | Set-Content 'C:\work\orca-check\results\cred-after.txt'
+          }
+          Remove-NetFirewallRule -DisplayName 'CheckBlockAppOut' -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-win-v14328
+          path: C:\work\orca-check\results
