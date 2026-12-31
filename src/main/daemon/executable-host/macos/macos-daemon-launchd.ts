@@ -208,6 +208,10 @@ export async function launchMacDaemonJob(
   const timeoutSignal = remainingMs > 0 ? AbortSignal.timeout(remainingMs) : AbortSignal.abort()
   const prepareSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal
   const prepareFailure = () => (timeoutSignal.aborted ? 'deadline' : 'prepare-failed')
+  // A slower copy is finished in the background, for the next start.
+  const copySignal = isNodeTakeover
+    ? AbortSignal.any([prepareSignal, AbortSignal.timeout(takeoverCopy.TAKEOVER_COPY_WAIT_MS)])
+    : prepareSignal
   let bundle: macBundle.MacDaemonBundle
   const nodeTrace = isBun ? undefined : options.trace
   if (nodeTrace) {
@@ -215,13 +219,13 @@ export async function launchMacDaemonJob(
   }
   try {
     const makeCopy = isNodeTakeover ? takeoverCopy.makeMacTakeoverCopy : materializeMacDaemonBundle
-    bundle = bunBundle ?? readyCopy ?? (await makeCopy(root, prepareSignal, options.entryFileName))
+    bundle = bunBundle ?? readyCopy ?? (await makeCopy(root, copySignal, options.entryFileName))
     if (nodeTrace) {
       nodeTrace.nodeCopy = bundle.reused ? 'ready' : 'made'
     }
   } catch (error) {
     signal?.throwIfAborted()
-    return fallBack(prepareFailure(), error)
+    return fallBack(copySignal.aborted ? 'deadline' : 'prepare-failed', error)
   }
   signal?.throwIfAborted()
   if (!options.stagedMacHandover) {

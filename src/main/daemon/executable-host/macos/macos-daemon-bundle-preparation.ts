@@ -74,6 +74,8 @@ export async function prepareNodeStandbyCopy(
 
 /** The check takes 1 to 3 s on Apple silicon and 9 to 43 s on Intel, where no launch can wait for it. */
 export const MAC_TAKEOVER_MAKES_COPY = process.arch === 'arm64'
+/** Longest wait at an app start for a copy being made; on an idle Apple silicon Mac it takes up to 12 s. */
+export const TAKEOVER_COPY_WAIT_MS = 12_000
 /** Only for the look at a finished copy's files, on a disk that hangs. */
 const COPY_LOOKUP_TIMEOUT_MS = 5_000
 /** The check stays clear of the app's start, also when no window ever restores its terminals. */
