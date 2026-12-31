@@ -35,12 +35,24 @@ const sampler = spawn(
   }
 )
 L.install(LATEST)
+/** A call that ended before its class was read says nothing either way. */
+const signed = () =>
+  fs
+    .readFileSync(seen, 'utf8')
+    .split('\n')
+    .filter((l) => l.startsWith('{') && l.endsWith('}'))
+    .map((l) => JSON.parse(l))
+    .filter((r) => r.ended && r.class?.clamp && /Orca/.test(r.parent?.[4] ?? ''))
 const o = new L.Orca(L.newProfile('class-check'))
 let failed = null
 try {
   await o.open()
   result.app = classOf(o.main)
-  await L.sleep(15000)
+  // The service, and with it codesign, is only needed for a terminal.
+  const T = { worktree: `id:${o.wt}`, title: 'c', focus: true, presentation: 'focused' }
+  await o.rpc('terminal.create', T, 60000)
+  await L.until('a codesign of the app', () => signed().length, 90000, 1000)
+  await L.sleep(3000)
   await o.quit()
 } catch (e) {
   failed = e.message
@@ -49,12 +61,7 @@ try {
   L.sh('sudo', ['-n', 'pkill', '-f', seen])
   sampler.kill()
 }
-const calls = fs
-  .readFileSync(seen, 'utf8')
-  .split('\n')
-  .filter((l) => l.startsWith('{') && l.endsWith('}'))
-  .map((l) => JSON.parse(l))
-  .filter((r) => r.ended && r.class && /Orca/.test(r.parent?.[4] ?? ''))
+const calls = signed()
 result.codesign = calls.map((r) => ({ ms: r.ms, pris: r.pris, class: r.class }))
 const ok =
   !failed && isNormal(result.app) && calls.length > 0 && calls.every((r) => isNormal(r.class))

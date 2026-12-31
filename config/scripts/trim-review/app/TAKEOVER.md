@@ -285,3 +285,6 @@ Written before its run. It counts for nothing. Same packages as rounds 240 to 24
 
 For the counted rounds, if they come (a change to the rule above, made before them): lines missing at the last reading of a session fail, as before. A gap that closes is recorded, and in
 the same rounds the fix may have neither more such gaps than v1.4.328 nor a longer one, in lines or in time.
+
+First start (52903793395): no round ran. The check of the class stopped both jobs, as it saw no codesign: it never opened a terminal, so the app needed no service. Opened with /usr/bin/open the app has no clamp,
+disk tier 0, priority 47 and the role of a foreground app; a launchd job has no clamp, disk tier 0 and priority 31; the runner's class is utility, disk tier 1, priority 20. The check now opens a terminal; nothing else changed.

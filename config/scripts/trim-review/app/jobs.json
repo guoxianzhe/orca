@@ -1,7 +1,7 @@
 {
   "script": "takeover",
   "takeRun": "52879532567",
-  "note": "rounds 244 to 247, a third trial that counts for nothing: the app opened the way a user does",
+  "note": "rounds 244 to 247, a third trial that counts for nothing: the app opened the way a user does; second start, the check of the class now opens a terminal",
   "jobs": [
     {
       "os": "macos-15",
