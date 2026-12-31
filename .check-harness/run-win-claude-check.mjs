@@ -1,10 +1,10 @@
+import { createRequire } from 'node:module'
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright-core'
 
 const HARNESS_DIR = path.dirname(fileURLToPath(import.meta.url))
 const BUILD_LABEL = process.env.CHECK_BUILD_LABEL || 'unknown'
@@ -26,6 +26,9 @@ for (const [k, v] of [
 ]) {
   if (!v) throw new Error(`Missing required env ${k}`)
 }
+
+const require = createRequire(import.meta.url)
+const { chromium } = require(path.join(WORK_DIR, 'node_modules', 'playwright-core'))
 
 fs.mkdirSync(OUT_DIR, { recursive: true })
 fs.mkdirSync(WORK_DIR, { recursive: true })
@@ -107,15 +110,20 @@ function clearWinCredMan() {
 }
 
 function checkWinCredManClean() {
-  const r = runCredTool(['status'])
+  const r = runCredTool(['check'])
   const st = (r.stdout || '').trim()
   return { os: 'win32', clean: st.includes('antigravity=ABSENT') && st.includes('antigravity-unified=ABSENT'), status: st }
 }
 
 function writeActiveAgyLogin(tokenObj) {
-  const b64 = Buffer.from(JSON.stringify(tokenObj), 'utf8').toString('base64')
-  const r = runCredTool(['write-b64', 'gemini:antigravity', 'antigravity', b64])
-  if (r.status !== 0) throw new Error(`cred-tool write failed: ${r.stderr || r.stdout}`)
+  const tmpFile = path.join(WORK_DIR, `cred-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
+  fs.writeFileSync(tmpFile, JSON.stringify(tokenObj), 'utf8')
+  try {
+    const r = runCredTool(['write', 'gemini:antigravity', 'antigravity', tmpFile])
+    if (r.status !== 0) throw new Error(`cred-tool write failed: ${r.stderr || r.stdout}`)
+  } finally {
+    try { fs.unlinkSync(tmpFile) } catch {}
+  }
 }
 
 function readActiveAgyLogin() {

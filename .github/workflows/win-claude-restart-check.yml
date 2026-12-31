@@ -126,7 +126,7 @@ jobs:
           if (Test-Path $tool) {
             & $tool delete gemini:antigravity | Out-Null
             & $tool delete gemini:antigravity-unified | Out-Null
-            & $tool status | Set-Content 'C:\work\orca-check\results\cred-after.txt'
+            & $tool check | Set-Content 'C:\work\orca-check\results\cred-after.txt'
           }
           Remove-NetFirewallRule -DisplayName 'CheckBlockAppOut' -ErrorAction SilentlyContinue
 
@@ -251,7 +251,7 @@ jobs:
           if (Test-Path $tool) {
             & $tool delete gemini:antigravity | Out-Null
             & $tool delete gemini:antigravity-unified | Out-Null
-            & $tool status | Set-Content 'C:\work\orca-check\results\cred-after.txt'
+            & $tool check | Set-Content 'C:\work\orca-check\results\cred-after.txt'
           }
           Remove-NetFirewallRule -DisplayName 'CheckBlockAppOut' -ErrorAction SilentlyContinue
 
