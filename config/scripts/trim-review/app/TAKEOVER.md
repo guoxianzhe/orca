@@ -288,3 +288,13 @@ the same rounds the fix may have neither more such gaps than v1.4.328 nor a long
 
 First start (52903793395): no round ran. The check of the class stopped both jobs, as it saw no codesign: it never opened a terminal, so the app needed no service. Opened with /usr/bin/open the app has no clamp,
 disk tier 0, priority 47 and the role of a foreground app; a launchd job has no clamp, disk tier 0 and priority 31; the runner's class is utility, disk tier 1, priority 20. The check now opens a terminal; nothing else changed.
+
+Result (52904537150): the class check passed. Light, first open: all six fix sessions took over, copy wait 4.3 to 6.8 s, so the 12 s limit stays. Busy: every build took over at the first open, also
+v1.4.328 and main; that they never did in the old busy rounds came from the runner's low class. "From itself" was slower than v1.4.328 in all three light rounds, "from v1.4.326" was not.
+
+## Rounds 248 to 250 (arm64, light, count for nothing)
+
+Written before the run. Question: why is "from itself" slower? It differs from "from v1.4.326" in two things, the version it starts from (TAKE) and the package it goes to (TAKE2). New kinds:
+fixup2 is v1.4.326 -> TAKE2, mainself is TAKE -> main without the fix. Read per round, by the time of the first open, whether each is nearer to fixself or to fixup:
+fixup2 near fixself in at least 2 of 3 rounds: the package TAKE2. mainself near fixself in at least 2 of 3: the version it starts from, whatever Orca comes next.
+Neither: the fix going from itself, our share, to be looked into. Both, or fixself not slower this time: undecided.

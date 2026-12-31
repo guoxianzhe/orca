@@ -1,21 +1,14 @@
 {
   "script": "takeover",
   "takeRun": "52879532567",
-  "note": "rounds 244 to 247, a third trial that counts for nothing: the app opened the way a user does; second start, the check of the class now opens a terminal",
+  "note": "rounds 248 to 250 count for nothing: why the fix is slower from itself, the starting version or the package it goes to",
   "jobs": [
     {
       "os": "macos-15",
       "script": "takeover",
       "opened": "1",
-      "rounds": "244",
-      "kinds": "controlbusy pubbusy mainupbusy fixupbusy fixselfbusy"
-    },
-    {
-      "os": "macos-15",
-      "script": "takeover",
-      "opened": "1",
-      "rounds": "245 246 247",
-      "kinds": "pub fixself mainup fixup control"
+      "rounds": "248 249 250",
+      "kinds": "fixself fixup2 mainself pub fixup"
     }
   ]
 }

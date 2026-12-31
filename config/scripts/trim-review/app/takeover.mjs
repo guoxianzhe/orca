@@ -276,6 +276,8 @@ async function session(kind) {
     fixup: [OLD, TAKE],
     fixupbusy: [OLD, TAKE],
     fixself: [TAKE, TAKE2],
+    fixup2: [OLD, TAKE2],
+    mainself: [TAKE, MAINUP],
     fixselfbusy: [TAKE, TAKE2]
   }[kind]
   const isFix = kind.startsWith('fix'),
