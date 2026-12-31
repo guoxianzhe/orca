@@ -176,8 +176,9 @@ const decision = (log) => ({
   fallback: [...log.matchAll(/terminal host fallback reason=([\w-]+)/g)].map((m) => m[1])
 })
 /** In the app's main process, from its first moment: when it stood still, its macOS tools and what it said about the service. */
-const watch = () => {
+const watch = (_electron, names) => {
   const lab = (globalThis.__lab = { still: [], tools: [], said: [] })
+  const wanted = new RegExp(`(^|/)(${names})$`)
   let last = Date.now()
   setInterval(() => {
     const now = Date.now()
@@ -192,11 +193,44 @@ const watch = () => {
       const t = Date.now()
       p.once('exit', (code, signal) => {
         const [c, a] = p.spawnargs ?? []
-        if (/(launchctl|plutil|codesign)$/.test(c ?? '')) {
+        if (wanted.test(c ?? '')) {
           lab.tools.push([c.split('/').at(-1), a, t, Date.now() - t, code, signal])
         }
       })
     })
+  // The app starts most tools on a worker thread, which that channel does not see: read its messages.
+  const { Worker } = process.getBuiltinModule('node:worker_threads')
+  const post = Worker.prototype.postMessage
+  const heard = new WeakSet()
+  Worker.prototype.postMessage = function (m, ...rest) {
+    if (m?.type === 'spawn' && wanted.test(m.spec?.program ?? '')) {
+      const call = [
+        m.spec.program.split('/').at(-1),
+        m.spec.args?.[0],
+        Date.now(),
+        null,
+        null,
+        null
+      ]
+      lab.tools.push(call)
+      ;(this.__labCalls ??= new Map()).set(m.id, call)
+      if (!heard.has(this)) {
+        heard.add(this)
+        this.on('message', (e) => {
+          const c = this.__labCalls.get(e?.id)
+          if (c && e.type === 'spawn') {
+            c[6] = e.pid
+          }
+          if (c && (e.type === 'exit' || e.type === 'spawn-error')) {
+            c[3] = Date.now() - c[2]
+            c[4] = e.code
+            c[5] = e.signal
+          }
+        })
+      }
+    }
+    return post.call(this, m, ...rest)
+  }
   const warn = console.warn
   console.warn = (...a) => {
     if (String(a[0]).startsWith('[daemon]')) {
@@ -225,12 +259,13 @@ const seen = (lab) => ({
   }),
   // Every call, slow or not; polls while the new service starts are summed up.
   calls: lab.tools
-    .filter((t) => t[0] !== 'codesign' || t[3] > 1000)
-    .map(([c, a, at, ms, code, sig]) => [
+    .toSorted((x, y) => x[2] - y[2])
+    .map(([c, a, at, ms, code, sig, pid]) => [
       `${c} ${a}`,
-      at - (lab.tools[0]?.[2] ?? 0),
+      at - lab.tools.reduce((n, t) => Math.min(n, t[2]), Infinity),
       ms,
-      sig ?? code
+      sig ?? code,
+      ...(pid ? [pid] : [])
     ]),
   // From the first question to launchd until the app gives up; also for builds that do not log it.
   tried: ((from, to) => (from && to ? to[0] - from[2] : null))(
@@ -265,7 +300,7 @@ async function session(kind) {
     r = { id, kind, round: +round, os: `${process.platform}-${process.arch}`, steps: [], notes: n }
   const o = new Orca(L.newProfile(id)),
     T = {}
-  o.onLaunch = () => o.app.evaluate(watch)
+  o.onLaunch = () => o.app.evaluate(watch, process.env.LABTOOLS ?? 'launchctl|plutil|codesign')
   const step = async (name, f, fatal) => {
     const t = Date.now()
     try {
