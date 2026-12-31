@@ -4,6 +4,8 @@ import * as fs from 'node:fs'
 import { join } from 'node:path'
 import * as L from './lib.mjs'
 import { dump, texts } from './inside.mjs'
+import { lines, watchGap } from './gaps.mjs'
+import { classOf } from './process-class.mjs'
 const { say, sleep, j, need, until, alive, Orca } = L,
   { OLD, NEW, MAIN, LATEST, TAKE, TAKE2, MAINUP, OUT } = process.env
 const [round, ...kinds] = process.argv.slice(2)
@@ -23,32 +25,6 @@ const count = (f) => {
     }
   }
   return 0
-}
-/** Missing, repeated and backward numbers between the first and the last kept line. */
-const lines = (all, tag) => {
-  const n = all
-    .map((l) => new RegExp(`^${tag}(\\d+)# abcdefghijklmnopqrstuvwxyz$`).exec(l)?.[1])
-    .filter(Boolean)
-    .map(Number)
-  const seen = new Set(n)
-  let first = Infinity,
-    last = 0,
-    missing = 0
-  for (const v of n) {
-    first = Math.min(first, v)
-    last = Math.max(last, v)
-  }
-  for (let i = first; i <= last; i++) {
-    missing += seen.has(i) ? 0 : 1
-  }
-  return {
-    first,
-    last,
-    kept: n.length,
-    missing,
-    repeated: n.length - seen.size,
-    backward: n.filter((v, i) => i && v < n[i - 1]).length
-  }
 }
 {
   // The checker must see one lost and one doubled line.
@@ -369,6 +345,11 @@ async function session(kind) {
       )
       fs.writeFileSync(join(OUT, `${id}-${tag}-${name}.txt`), d.join('\n'))
       out[name] = { ...lines(d, t), atQuit: at[name] }
+      if (out[name].missing) {
+        const gap = (n.gaps ??= []).push(await watchGap(o, T[k], t, d, { tag, name }, contents))
+        out[name].missingAtFirst = out[name].missing
+        out[name].missing = n.gaps[gap - 1].left
+      }
       out[name].covers = out[name].first <= at[name]
       if (ended) {
         out[name].written = JSON.parse(text(join(o.x, `${name}.last`))).n
@@ -447,6 +428,9 @@ async function session(kind) {
           await o.open()
           need(o.version === second, `version ${o.version}`)
           e.ready = o.readyMs
+          if (L.MAC) {
+            e.class = classOf(o.main)
+          }
           // The numbered terminal opened last is on screen: when do its lines show again?
           e.drawn = await until(
             'the terminal shows its lines',

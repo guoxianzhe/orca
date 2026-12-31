@@ -257,3 +257,31 @@ MAINUP is main 48a4b2cc14f, without #97292. OLD is v1.4.326 and "today" v1.4.328
 
 Script changed: the app's recorder now also sees tools started on its worker thread, so that builds without our log lines show how long they tried (tried on v1.4.327 for
 Linux: `git --version` on the worker thread is seen).
+
+## Rounds 121 to 146, 220 and 240 to 243 ran on a throttled app
+
+Found in round 240: GitHub's runner starts everything in the class "utility" (priority 20, disk tier 1), and Orca and its codesign inherit that. macOS starts the terminal
+service itself, in the normal class, with the flood in it. A user's app is not held back like this. So these rounds are not comparable with any later one, and what they say about time and
+about "never took over" holds for a throttled app only, for v1.4.327, v1.4.328 and main as much as for the fix. Their results and their failures stay recorded as they are.
+
+Read from rounds 240 to 243 (52879532567, uncounted). Light: 4 of 6 fix sessions took over at the first open, after 7.4, 8.3, 9.8 and 10.1 s for the copy; 2 were stopped by the 12 s
+limit and took over at the second. v1.4.328 and main: 3 of 3 each at the first open. Median first open: v1.4.328 13.8 s, main 12.5, fix from v1.4.326 15.9, fix from itself 18.3.
+Busy: both fix sessions took over at the second open, v1.4.328 and main never in 4. Failed steps: a copy that took 265 s instead of 240; 542 lines missing in a fix session (open 3) and 59
+with v1.4.328 (open 4), all there at the last reading.
+
+## Third trial (rounds 244 to 247, arm64)
+
+Written before its run. It counts for nothing. Same packages as rounds 240 to 243 (52879532567), one Mac at a time: 244 busy, 245 to 247 light.
+
+- The app is opened with /usr/bin/open, as a user does, in every session of every kind. Before the first round v1.4.328 is opened once that way; the job stops there unless the app and
+  the codesign it starts have no clamp to a low class, are not "background" and have disk tier 0. What the runner's class and a launchd job of type Interactive get is printed beside it.
+  Every session also records the class of its app and of every codesign.
+- The 12 s limit: if one light takeover that v1.4.328 gets at the first open is lost to it, the limit goes back to 20 s.
+- Light first open against v1.4.328: if the fix is slower again, look for what it does before or beside the codesign check that v1.4.328 doesn't, and why "from itself" is slowest. For that
+  the sampler also records which programs read and wrote how much, every 2 s while a codesign runs. The kinds have a new order, so that "from itself" no longer always follows "from v1.4.326".
+- A gap in the numbered lines: the script reads on for 60 s without touching anything, then goes to another tab and back and reads for 60 s more. It records the number of lines, how long
+  the gap was there after it was first seen, and which of the two closed it. Lines still missing after that fail the step.
+- The check made by the lab itself beside the same load runs in the runner's low class. With the app at normal priority that is the comparison round 240 could not give.
+
+For the counted rounds, if they come (a change to the rule above, made before them): lines missing at the last reading of a session fail, as before. A gap that closes is recorded, and in
+the same rounds the fix may have neither more such gaps than v1.4.328 nor a longer one, in lines or in time.

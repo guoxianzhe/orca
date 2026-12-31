@@ -39,6 +39,27 @@ say = lambda **k: out.write(json.dumps({'t': round(time.time() * 1000), **k}) + 
 if os.geteuid():
     say(note='not root: other users\' processes are not measured')
 SLOW = float(sys.argv[2]) if len(sys.argv) > 2 else 8
+STEP = float(sys.argv[3]) if len(sys.argv) > 3 else 0
+
+def policy(pid):
+    t = run('/usr/bin/taskinfo', pid)
+    of = lambda k: (re.search(rf'^\s*{k}: *(.*?)\s*$', t, re.M) or [None, None])[1]
+    return {'clamp': of('eff qos clamp'), 'iotier': of('eff iotier'), 'background': of('eff darwin BG'), 'nice': of('nice')}
+
+io, io_at = {}, 0
+def disk(rows, now):
+    # Who moved how many MB since the last look.
+    global io, io_at
+    new = {}
+    for r in rows:
+        u = Rusage()
+        if not lib.proc_pid_rusage(int(r[0]), 4, ctypes.byref(u)):
+            new[r[0]] = (u.disk_read, u.disk_written, r[6])
+    moved = [(round((v[0] - io.get(p, v)[0]) / 1e6, 1), round((v[1] - io.get(p, v)[1]) / 1e6, 1), v[2]) for p, v in new.items()]
+    secs, io, io_at = now - io_at, new, now
+    top = sorted((m for m in moved if m[0] + m[1] >= 1), key=lambda m: -(m[0] + m[1]))[:8]
+    say(secs=round(secs, 1), all=[round(sum(m[i] for m in moved), 1) for i in (0, 1)], disk=[[a, b, c[:110]] for a, b, c in top])
+
 live, beat = {}, 0
 while True:
     now = time.time()
@@ -54,6 +75,7 @@ while True:
         if c['polls'] == 0:
             p = by.get(ppid)
             c['parent'] = p and [p[0], p[2], p[3], p[4], p[6][:80]]
+            c['class'] = policy(pid)
         c['polls'] += 1
         key = f'pri {pri} nice {ni} {stat}'
         c['pris'][key] = c['pris'].get(key, 0) + 1
@@ -68,8 +90,10 @@ while True:
         c = live.pop(pid)
         ms = round((c['last'] - c['at']) * 1000)
         u = c.get('use') or {}
-        say(ended=pid, cmd=c['cmd'], ms=ms, parent=c.get('parent'), pris=c['pris'], use=u,
+        say(ended=pid, cmd=c['cmd'], ms=ms, parent=c.get('parent'), pris=c['pris'], use=u, **{'class': c.get('class')},
             neither=ms - u.get('user', 0) - u.get('system', 0) - u.get('runnable', 0))
+    if now - io_at > (2 if live else 10):
+        disk(rows, now)
     if now - beat > 10:
         beat = now
         top = sorted(rows, key=lambda r: -float(r[5]))[:8]
@@ -79,4 +103,4 @@ while True:
             service=[[r[0], r[2], r[4], r[5], os.path.basename(r[6].split()[0]), usage(int(r[0]))] for r in service],
             vm={k: vm.get(k) for k in ['Pages free', 'Pageins', 'Pageouts', 'Swapins', 'Swapouts', 'Pages occupied by compressor']},
             swap=run('/usr/sbin/sysctl', '-n', 'vm.swapusage').strip(), disk=run('/usr/sbin/iostat', '-d', '-c', '1').splitlines()[-1:])
-    time.sleep(0.25 if live else 0.5)
+    time.sleep(STEP or (0.25 if live else 0.5))

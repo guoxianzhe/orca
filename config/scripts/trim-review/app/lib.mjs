@@ -264,7 +264,7 @@ export class Orca {
     this.env = env
     this.openedAt = Date.now()
     this.app = await electron.launch({
-      executablePath: EXE,
+      executablePath: process.env.OPENED === '1' ? join(HERE, 'open-app.sh') : EXE,
       args: WIN
         ? []
         : MAC

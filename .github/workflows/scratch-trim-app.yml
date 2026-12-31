@@ -81,7 +81,8 @@ jobs:
           set -euo pipefail
           if [ "$RUNNER_OS" = Windows ]; then L=/c/lb; echo 'LAB=C:\lb' >> "$GITHUB_ENV"; echo 'OUT=C:\lb\out' >> "$GITHUB_ENV"; else L=/tmp/lb; echo "LAB=$L" >> "$GITHUB_ENV"; echo "OUT=$L/out" >> "$GITHUB_ENV"; fi
           # A download that breaks off says nothing about Orca.
-          gh() { for i in 1 2 3; do command gh "$@" && return 0; echo "gh failed, try $i"; sleep 20; done; return 1; }
+          # Nor does a refusal at the end of the hour's allowance.
+          gh() { for i in 20 60 180 300 600 900 900; do command gh "$@" && return 0; echo "gh failed, next try in $i s"; sleep $i; done; command gh "$@"; }
           R=stablyai/orca; mkdir -p $L/out $L/p $L/tool $L/dl/$OLD
           case $RUNNER_OS in
             Windows) gh release download v$OLD -R $R -p orca-windows-setup.exe -D $L/dl/$OLD ;;
@@ -116,6 +117,10 @@ jobs:
           sudo pkill -f selftest.jsonl || true; wait $W || true
           cat "$OUT/selftest.err"; cut -c1-6000 "$OUT/selftest.jsonl"
           grep '"ended"' "$OUT/selftest.jsonl" | grep -q '"readMB"'; grep '"slow"' "$OUT/selftest.jsonl" | grep -q 'Call graph'
+      - name: Stop unless the app and its codesign run at normal priority
+        if: matrix.job.opened == '1'
+        env: { OPENED: '1' }
+        run: cd "$LAB/tool" && node class-check.mjs < /dev/null
       - name: Run
         shell: bash
         env:
@@ -123,7 +128,8 @@ jobs:
             ROUNDS: '${{ matrix.job.rounds }}',
             KINDS: '${{ matrix.job.kinds }}',
             SCRIPT: '${{ matrix.job.script || needs.plan.outputs.script }}',
-            SEED: '${{ matrix.job.seed }}'
+            SEED: '${{ matrix.job.seed }}',
+            OPENED: '${{ matrix.job.opened }}'
           }
         run: |
           cd "$LAB/tool"
