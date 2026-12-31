@@ -107,6 +107,15 @@ jobs:
           sudo mkdir -p /pkg; for v in $OLD $NEW; do [ -f $LAB/dl/$v/app.deb ] || continue; sudo dpkg-deb -x $LAB/dl/$v/app.deb /tmp/x; sudo mv /tmp/x/opt/Orca /pkg/$v; sudo rm -rf /tmp/x; sudo chown root:root /pkg/$v/chrome-sandbox; sudo chmod 4755 /pkg/$v/chrome-sandbox; done
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           (Xvfb :99 -screen 0 1600x1000x24 > /dev/null 2>&1 &); sleep 2; (DISPLAY=:99 openbox > /dev/null 2>&1 &); echo DISPLAY=:99 >> "$GITHUB_ENV"
+      - name: Check that the sampler sees a codesign call
+        if: runner.os == 'macOS' && (matrix.job.script || needs.plan.outputs.script) == 'takeover'
+        run: |
+          set -euo pipefail
+          sudo -n python3 -I "$LAB/tool/watch-codesign.py" "$OUT/selftest.jsonl" 0 > "$OUT/selftest.err" 2>&1 < /dev/null & W=$!
+          sleep 4; codesign --verify --deep --strict "$(ls -d $LAB/dl/$LATEST/*.app | head -1)"; sleep 6
+          sudo pkill -f selftest.jsonl || true; wait $W || true
+          cat "$OUT/selftest.err"; cut -c1-6000 "$OUT/selftest.jsonl"
+          grep '"ended"' "$OUT/selftest.jsonl" | grep -q '"readMB"'; grep '"slow"' "$OUT/selftest.jsonl" | grep -q 'Call graph'
       - name: Run
         shell: bash
         env:

@@ -13,3 +13,4 @@ takeover, final code: 6514d6b3ab7a7d298054574e38839b8b82805081 twice and main 24
 takeover, final code on merged #94873: 8681329ef61e3a0feb7a29d7064fedfb51d13905 twice and main 6a75e9f3024 on arm64, then rounds 121 to 146
 takeover, changed code on main fca435d5181: 18bda045fa4d5f4980ae986a009c36bf814700d9 twice and that main on arm64, then the uncounted trial round 220 (rule c12c56cff5f0)
 takeover, 12 s wait plus the late-answer fix (#97292): 7426485ede28eecceef960e470cb3c3a70bdf31f twice and main 48a4b2cc14f on arm64, then the uncounted trial rounds 240 to 243
+the same, with a check of the sampler before the sessions (run 52879338546 was cancelled before it built anything)

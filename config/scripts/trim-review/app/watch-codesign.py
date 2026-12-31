@@ -38,6 +38,7 @@ out = open(sys.argv[1], 'a', buffering=1)
 say = lambda **k: out.write(json.dumps({'t': round(time.time() * 1000), **k}) + '\n')
 if os.geteuid():
     say(note='not root: other users\' processes are not measured')
+SLOW = float(sys.argv[2]) if len(sys.argv) > 2 else 8
 live, beat = {}, 0
 while True:
     now = time.time()
@@ -58,7 +59,7 @@ while True:
         c['pris'][key] = c['pris'].get(key, 0) + 1
         c['use'] = usage(int(pid)) or c.get('use')
         c['last'] = now
-        if now - c['at'] > 8 and not c['shot']:
+        if now - c['at'] >= SLOW and not c['shot']:
             c['shot'] = True
             say(slow=pid, cmd=c['cmd'], parent=c['parent'], policy=run('/usr/sbin/taskinfo', pid)[:3000],
                 parentPolicy=run('/usr/sbin/taskinfo', ppid)[:3000], threads=run('/bin/ps', '-M', pid)[:1500],
