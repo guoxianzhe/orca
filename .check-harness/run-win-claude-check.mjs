@@ -387,6 +387,8 @@ class WinAppCase {
       nativeChatAutoContinueAfterUsageLimitDefaultedOn: true,
       antigravityAccountSwitchRunningSessions: 'restart',
       claudeAccountSwitchRunningSessions: 'ask',
+      statusBarUsageMode: 'verbose',
+      usagePercentageDisplay: 'used',
       automaticUpdateMode: 'off',
       automaticUpdates: false,
       checkAgentCliUpdates: false,
@@ -707,12 +709,17 @@ class WinAppCase {
     for (const d of defs) {
       writeActiveAgyLogin(makeAgyTokenObj(d.tag, d.sub))
       await sleep(150)
-      const res = await this.rpc('accounts.antigravityAddCurrent', { target: { runtime: 'host' } })
-      const added = res?.account || (res?.accounts || []).find((a) => a.id && !Object.values(ids).includes(a.id))
+      const res = await this.rpc('accounts.antigravityAddCurrent', { runtime: 'host' })
+      const added = (res?.accounts || []).find((a) => a.subject === d.sub) || res?.account
       if (!added?.id) throw new Error(`antigravityAddCurrent failed for ${d.tag}: ${JSON.stringify(res)}`)
       ids[d.tag] = added.id
       await this.rpc('accounts.antigravityRename', { target: { runtime: 'host' }, accountId: added.id, displayName: d.name })
-      await this.refreshActiveAgyUsage(added.id)
+    }
+    await this.rpc('accounts.antigravityReorder', { target: { runtime: 'host' }, accountIds: defs.map((d) => ids[d.tag]) })
+    for (const tag of ['b', 'c', 'a']) {
+      await this.rpc('accounts.antigravitySelect', { target: { runtime: 'host' }, accountId: ids[tag], runningSessions: 'keep' })
+      await sleep(250)
+      await this.refreshActiveAgyUsage(ids[tag])
     }
     await this.rpc('accounts.antigravitySelect', { target: { runtime: 'host' }, accountId: ids.a, runningSessions: 'keep' })
     await sleep(300)
@@ -850,57 +857,103 @@ async function runClaudeRestartTry(tryNum) {
     await app.resetToastLog()
 
     const claudeIdxBefore = app.readJsonl(app.claudeLogPath).length
-    const usageBtn = app.page.locator('button[aria-label="Usage"]:visible, div[data-usage-row]:not([aria-hidden="true"]) button[data-usage-trigger]:visible').first()
-    await usageBtn.waitFor({ state: 'visible', timeout: 10_000 })
-    await usageBtn.click({ force: true })
-    await sleep(600)
-    const claudeRow = app.page.locator('[role="menu"]:visible').getByText('Claude', { exact: true }).first()
-    await claudeRow.waitFor({ state: 'visible', timeout: 8_000 })
-    await claudeRow.hover()
-    await sleep(600)
-    let optB = app.page.locator('[role="menu"]:visible').getByText(/claude-b@example\.invalid|Claude Account B/i).first()
-    if (!(await optB.waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false))) {
-      await claudeRow.click().catch(() => {})
-      await sleep(600)
-      optB = app.page.locator('[role="menu"]:visible').getByText(/claude-b@example\.invalid|Claude Account B/i).first()
+    const tryClickClaudeInMenu = async () => {
+      const usageBtn = app.page
+        .locator('button[aria-label="Usage"]:visible, div[data-usage-row]:not([aria-hidden="true"]) button[data-usage-trigger]:visible')
+        .first()
+      if (!(await usageBtn.waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false))) return false
+      await usageBtn.click({ force: true })
+      await sleep(550)
+      const claudeRow = app.page
+        .locator('[role="menu"]:visible [data-slot="dropdown-menu-sub-trigger"]:has-text("Claude"), [role="menu"]:visible :text-is("Claude")')
+        .first()
+      if (!(await claudeRow.waitFor({ state: 'visible', timeout: 6000 }).then(() => true, () => false))) return false
+      await claudeRow.hover({ force: true })
+      await sleep(550)
+      let optB = app.page
+        .locator('[role="menu"]:visible [role="menuitem"]:visible, [role="menu"]:visible [role="menuitemradio"]:visible, [role="menu"]:visible')
+        .filter({ hasText: /Claude Account B|claude-b@example\.invalid/i })
+        .last()
+      if (!(await optB.waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false))) {
+        await claudeRow.click({ force: true }).catch(() => {})
+        await sleep(550)
+        optB = app.page
+          .locator('[role="menu"]:visible')
+          .getByText(/Claude Account B|claude-b@example\.invalid/i)
+          .first()
+      }
+      if (await optB.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)) {
+        await optB.click({ force: true })
+        return true
+      }
+      return false
     }
-    await optB.waitFor({ state: 'visible', timeout: 5_000 })
-    await optB.click()
+
+    let clickedMenu = await tryClickClaudeInMenu()
+    await sleep(700)
+    let claudeState = await app.page.evaluate(() => window.api.claudeAccounts.list({ runtime: 'host' }).catch(() => null))
+    if (claudeState?.activeAccountId !== 'claude-acct-b') {
+      await app.page.keyboard.press('Escape').catch(() => {})
+      await sleep(300)
+      clickedMenu = (await tryClickClaudeInMenu()) || clickedMenu
+      await sleep(700)
+      claudeState = await app.page.evaluate(() => window.api.claudeAccounts.list({ runtime: 'host' }).catch(() => null))
+    }
+    rec.clickedMenu = clickedMenu
+    rec.activeAfterMenu = claudeState?.activeAccountId || null
 
     const restartBtn = app.page.locator('[role="dialog"] button:visible, [data-sonner-toast] button:visible').filter({ hasText: /^Restart/i }).first()
-    await restartBtn.waitFor({ state: 'visible', timeout: 15_000 })
-    // Wait for Sonner entrance animation to settle before reading foreground & clicking
-    await sleep(700)
+    let restartBtnVisible = false
+    const waitBtnDead = Date.now() + 12_000
+    while (Date.now() < waitBtnDead) {
+      if (await restartBtn.isVisible().catch(() => false)) {
+        restartBtnVisible = true
+        break
+      }
+      if (app.readJsonl(app.claudeLogPath).slice(claudeIdxBefore).some((e) => e.event === 'start' && e.paneKey === claudeTerm.paneKey && e.account === 'B')) {
+        break
+      }
+      await sleep(250)
+    }
+    if (restartBtnVisible) {
+      // Wait for Sonner entrance animation to settle before reading foreground & clicking
+      await sleep(700)
+    }
 
-    const uiBefore = await app.getVisibleUiSnapshot()
-    rec.toastBeforeClick = uiBefore
+    rec.toastBeforeClick = await app.getVisibleUiSnapshot()
+    rec.toastsBeforeClickLog = await app.getToastLog()
     rec.foregroundAtClick = await app.inspectPtyForeground(claudeTerm.ptyId)
 
-    await app.resetToastLog()
-    // Real click first so pointer/focus events run cleanly; verify arrival by checking button disappears or toast changes
-    await restartBtn.click({ timeout: 5_000 })
-    rec.pressMethod = 'click'
-    await sleep(900)
-    let stillSameBtn = await app.page
-      .locator('[data-sonner-toast] button:visible')
-      .filter({ hasText: /^Restart now$/i })
-      .first()
-      .isVisible()
-      .catch(() => false)
-    if (stillSameBtn) {
-      await restartBtn.click({ force: true, timeout: 5_000 }).catch(() => {})
-      rec.pressMethod = 'click+force-retry'
+    if (restartBtnVisible) {
+      await app.resetToastLog()
+      await restartBtn.click({ timeout: 5_000 }).catch(async () => {
+        await restartBtn.click({ force: true, timeout: 5_000 })
+      })
+      rec.pressMethod = 'click'
       await sleep(900)
-      stillSameBtn = await app.page
+      let stillSameBtn = await app.page
         .locator('[data-sonner-toast] button:visible')
         .filter({ hasText: /^Restart now$/i })
         .first()
         .isVisible()
         .catch(() => false)
+      if (stillSameBtn) {
+        await restartBtn.click({ force: true, timeout: 5_000 }).catch(() => {})
+        rec.pressMethod = 'click+force-retry'
+        await sleep(900)
+        stillSameBtn = await app.page
+          .locator('[data-sonner-toast] button:visible')
+          .filter({ hasText: /^Restart now$/i })
+          .first()
+          .isVisible()
+          .catch(() => false)
+      }
+      const toastsImmediately = await app.getToastLog()
+      rec.pressArrived = !stillSameBtn || toastsImmediately.some((t) => /Restarting|Couldn't check/i.test(t.text))
+    } else {
+      rec.pressMethod = 'button-not-visible'
+      rec.pressArrived = false
     }
-
-    const toastsImmediately = await app.getToastLog()
-    rec.pressArrived = !stillSameBtn || toastsImmediately.some((t) => /Restarting|Couldn't check/i.test(t.text))
 
     let startB = null
     try {
