@@ -1,12 +1,12 @@
 // gen.mjs <home> <seed> <phase 1|2>: writes (or appends to) generated agent sessions
-import { mkdirSync, writeFileSync, appendFileSync, utimesSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, appendFileSync, utimesSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 const [home, sd, phase] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4])]
 let seed = sd
 const rnd = () => {
   seed = (seed + 0x6d2b79f5) | 0
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 const int = (n) => Math.floor(rnd() * n),
@@ -25,7 +25,7 @@ const W = [
   'İstanbul',
   '😀',
   'terminal',
-  'src/main/app.ts',
+  'src/main/index.ts',
   'useAppStore',
   'foo_bar',
   'don’t',
@@ -63,7 +63,6 @@ let clock = base
 const ts = () => new Date((clock += int(3e6))).toISOString()
 const cwds = ['/work/alpha', '/work/alpha/sub', '/work/beta', '/work/日本']
 const msgIds = Array.from({ length: 60 }, uuid)
-const lines = []
 function claude(sid0, cwd0) {
   let sid = sid0,
     cwd = cwd0
@@ -202,7 +201,7 @@ function codex(sid, cwd) {
   return o.map((r) => JSON.stringify(r))
 }
 const generic = {
-  gemini: (s, c) => [
+  gemini: (s) => [
     { sessionId: s, projectHash: 'h', startTime: ts(), kind: 'main' },
     ...Array.from({ length: int(12) }, () => ({
       id: uuid(),
@@ -291,7 +290,7 @@ for (const [rel, make] of files) {
         sessionId: 'x',
         cwd: '/work/alpha',
         timestamp: ts(),
-        message: { role: 'user', content: 'huge ' + 'lorem 日 '.repeat(600000) }
+        message: { role: 'user', content: `huge ${'lorem 日 '.repeat(600000)}` }
       })
     )
   }

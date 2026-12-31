@@ -96,7 +96,7 @@ jobs:
           if [ -n "$PKGMAIN" ]; then gh run download "$PKGMAIN" -R $R -n "app-$RUNNER_OS-$RUNNER_ARCH" -D $L/dl/$MAIN; ditto -x -k $L/dl/$MAIN/app.zip $L/dl/$MAIN; fi
           if [ -n "$PKGCHAT" ]; then gh run download "$PKGCHAT" -R $R -n "app-$RUNNER_OS-$RUNNER_ARCH" -D $L/dl/$CHATLOG; ditto -x -k $L/dl/$CHATLOG/app.zip $L/dl/$CHATLOG; fi
           if [ -n "$PKGFIX" ]; then gh run download "$PKGFIX" -R $R -n "app-$RUNNER_OS-$RUNNER_ARCH" -D $L/dl/$CHATFIX; ditto -x -k $L/dl/$CHATFIX/app.zip $L/dl/$CHATFIX; fi
-          if [ -n "$PKGTAKE" ]; then for p in a:$TAKE b:$TAKE2 $([ $RUNNER_ARCH = ARM64 ] && echo c:$MAINUP); do v=${p#*:}; gh run download "$PKGTAKE" -R $R -n "app-$RUNNER_OS-$RUNNER_ARCH-${p%%:*}" -D $L/dl/$v; ditto -x -k $L/dl/$v/app.zip $L/dl/$v; done; fi
+          if [ -n "$PKGTAKE" ]; then for p in a:$TAKE $([ $RUNNER_ARCH = ARM64 ] && echo b:$TAKE2 c:$MAINUP); do v=${p#*:}; gh run download "$PKGTAKE" -R $R -n "app-$RUNNER_OS-$RUNNER_ARCH-${p%%:*}" -D $L/dl/$v; ditto -x -k $L/dl/$v/app.zip $L/dl/$v; done; fi
           (cd $L/dl; for f in */*.{exe,zip,deb}; do [ -f "$f" ] && openssl dgst -sha256 "$f" || true; done) | tee $L/out/sums.txt
           cp -r config/scripts/trim-review/app/* $L/tool/; cd $L/tool; npm init -y > /dev/null; npm pkg set type=module; npm install --no-audit --no-fund --silent playwright@1.66.1
           # Each profile has a fixed copy of the public policy.

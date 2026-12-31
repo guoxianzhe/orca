@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import * as L from './lib.mjs'
 import { dump, texts } from './inside.mjs'
 import { lines, watchGap } from './gaps.mjs'
-import { classOf } from './process-class.mjs'
+import { classOf, isNormal } from './process-class.mjs'
+import { busyJob } from './busy-job.mjs'
 const { say, sleep, j, need, until, alive, Orca } = L,
   { OLD, NEW, MAIN, LATEST, TAKE, TAKE2, MAINUP, OUT } = process.env
 const [round, ...kinds] = process.argv.slice(2)
@@ -423,7 +424,10 @@ async function session(kind) {
           }
           if (i === 1 && isBusy && process.arch !== 'arm64') {
             // The hosted Intel Mac can't start the app beside a flood; two of its four processors are kept busy instead.
-            load.push(...[1, 2].map(() => spawn('/usr/bin/yes', [], { stdio: 'ignore' })))
+            load.push(...[1, 2].map((k) => busyJob(`${id}-${k}`)))
+            await sleep(1000)
+            e.load = load.map((p) => classOf(p.pid()))
+            need(e.load.every(isNormal), `the load is throttled ${j(e.load)}`)
           }
           await sleep(1500)
           const mark = (e.mark = o.log.length)

@@ -1,19 +1,21 @@
 {
   "script": "takeover",
   "takeRun": "self",
-  "note": "rounds 240 to 243, a second trial that counts for nothing",
+  "note": "rounds 251 to 254, Intel, uncounted: the app opened the way a user does, v1.4.328 against the fix",
   "jobs": [
     {
-      "os": "macos-15",
+      "os": "macos-15-intel",
       "script": "takeover",
-      "rounds": "240",
-      "kinds": "controlbusy pubbusy mainupbusy fixupbusy fixselfbusy"
+      "opened": "1",
+      "rounds": "251 252 253",
+      "kinds": "control pub fixup"
     },
     {
-      "os": "macos-15",
+      "os": "macos-15-intel",
       "script": "takeover",
-      "rounds": "241 242 243",
-      "kinds": "control pub mainup fixup fixself"
+      "opened": "1",
+      "rounds": "254",
+      "kinds": "controlbusy pubbusy fixupbusy"
     }
   ]
 }

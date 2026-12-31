@@ -301,3 +301,18 @@ Neither: the fix going from itself, our share, to be looked into. Both, or fixse
 
 Result (52912754409): undecided by the reading above, since "from itself" was not slower this time: 10.6, 8.8 and 6.2 s against 13.0, 12.8 and 8.0 s for v1.4.328. All 12 takeovers happened at the first open.
 The difference seen in rounds 245 to 247 did not come back.
+
+## Rounds 251 to 254 (Intel, count for nothing)
+
+Written before the package and the run. One package: the fix 7426485ede2 as 1.4.328-adhoc.202612300413. 251 to 253 light (control, pub, fixup), 254 busy (controlbusy, pubbusy, fixupbusy), one Mac at a time,
+opened with /usr/bin/open, stopped by the class check as before. pub is v1.4.326 -> v1.4.328. On Intel the fix by design never makes its copy at an open: it keeps the old service at the first
+open, makes the copy in the background and takes over at a later one. The busy load is two processors kept busy, now started by launchd at normal priority instead of from the runner's low class;
+a round whose load is throttled does not count as busy.
+
+How it is read, by the open at which each takes over within a round (three tries, then one more open):
+
+- "no benefit on Intel": v1.4.328 takes over no later than the fix in all three light rounds. If it does so at the first open, the fix is a step back there, as it always waits for a later one.
+- "benefit on Intel": the fix takes over earlier than v1.4.328, or v1.4.328 never does, in at least 2 of the 3 light rounds.
+- Anything else, or a session that breaks off: undecided.
+  The busy round is one round: it is reported and can cast doubt on a light result, but decides nothing alone. First-open times are reported beside it; one round scatters by about 5 s, so
+  no "slower" or "not slower" is claimed from them. The time of codesign --verify inside v1.4.328 is recorded, since "9 to 43 s on Intel" was measured on a throttled app.
