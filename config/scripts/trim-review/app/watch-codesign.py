@@ -1,5 +1,5 @@
 # LAB ONLY. python3 -I watch-codesign.py <out.jsonl>: what every codesign waits for, seen from outside the app.
-import ctypes, json, os, re, subprocess, sys, time
+import ctypes, json, os, re, shutil, subprocess, sys, time
 
 lib = ctypes.CDLL('/usr/lib/libproc.dylib')
 NAMES = '''user system idle_wk int_wk pageins wired resident footprint start exit c_user c_system c_idle c_int c_pageins
@@ -24,8 +24,11 @@ def usage(pid):
     u = {n: ms(getattr(r, n)) for n in sorted(TIMES)}
     return {**{k: v for k, v in u.items() if v}, 'pageins': r.pageins, 'readMB': round(r.disk_read / 1e6, 1)}
 
+PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+
 def run(*a, limit=20):
     try:
+        a = (shutil.which(os.path.basename(a[0]), path=PATH) or a[0], *a[1:])
         p = subprocess.run(a, capture_output=True, text=True, timeout=limit)
         return p.stdout + p.stderr
     except Exception as e:
@@ -75,4 +78,4 @@ while True:
             service=[[r[0], r[2], r[4], r[5], os.path.basename(r[6].split()[0]), usage(int(r[0]))] for r in service],
             vm={k: vm.get(k) for k in ['Pages free', 'Pageins', 'Pageouts', 'Swapins', 'Swapouts', 'Pages occupied by compressor']},
             swap=run('/usr/sbin/sysctl', '-n', 'vm.swapusage').strip(), disk=run('/usr/sbin/iostat', '-d', '-c', '1').splitlines()[-1:])
-    time.sleep(0.25)
+    time.sleep(0.25 if live else 0.5)

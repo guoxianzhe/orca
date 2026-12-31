@@ -1,13 +1,19 @@
 {
   "script": "takeover",
   "takeRun": "self",
-  "note": "round 220, a trial that counts for nothing",
+  "note": "rounds 240 to 243, a second trial that counts for nothing",
   "jobs": [
     {
       "os": "macos-15",
       "script": "takeover",
-      "rounds": "220",
+      "rounds": "240",
       "kinds": "controlbusy pubbusy mainupbusy fixupbusy fixselfbusy"
+    },
+    {
+      "os": "macos-15",
+      "script": "takeover",
+      "rounds": "241 242 243",
+      "kinds": "control pub mainup fixup fixself"
     }
   ]
 }

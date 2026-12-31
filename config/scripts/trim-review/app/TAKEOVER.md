@@ -235,3 +235,25 @@ the app said when it gave up ("launchctl did not answer in time" or "No free mac
 Script changed before the run: lines are read in one call (0.3 s beside a flood where it took 12 to 15 s; tried on v1.4.327 for Linux, both readers agree); the
 slow terminal prints 10 lines a second, not 20, so its 5,000 kept lines reach back 8 minutes, and it is read first; the app's main process records its own standstills and tools.
 The slower printing changes the load a little for every kind alike, so these rounds are compared only with each other.
+
+## Second trial (rounds 240 to 243, arm64)
+
+Written before its packages and its run. It counts for nothing, whatever it shows. Rounds 201 to 232 start only after it was read and the lead said so; until then
+nothing above changes. It uses one Mac at a time.
+
+TAKE and TAKE2 are 7426485ede2: 18bda045fa4 with main 48a4b2cc14f merged, plus two changes. A tool's answer that is only read late no longer counts as a timeout
+(#97292), and an app start waits at most 12 s, not up to 20 s, for a service copy that is being made; a slower one is finished in the background for the next start.
+MAINUP is main 48a4b2cc14f, without #97292. OLD is v1.4.326 and "today" v1.4.328, as in round 220.
+
+- Round 240: one busy session of every kind. Rounds 241 to 243: light ones.
+- To read from the light rounds: how many of the 6 fix sessions took over at the first open, and every wait for the copy, with the number at 10 s or more and at 11 s or
+  more. In rounds 121 to 132 those were 10 and 4 of 24, the longest 11.8 s.
+- To read from the busy round: how long the first open waits, whether and when a takeover comes, and what the background check waits for.
+- For that, a second program outside the app (watch-codesign.py) records for each codesign call its priority, CPU time by QoS class, time ready but without a processor,
+  disk reads, its parent, and once for a slow call its policy and stack. It looks twice a second, for every kind alike.
+- In each busy fix session that did not take over at once, the lab makes and checks the same copy once more from its own process, beside the same load, after the app's own
+  check ended or had its 4 minutes. If the app's is held back by its class, this one is much quicker. If that check is still running then, the two share the Mac and the
+  comparison says nothing.
+
+Script changed: the app's recorder now also sees tools started on its worker thread, so that builds without our log lines show how long they tried (tried on v1.4.327 for
+Linux: `git --version` on the worker thread is seen).

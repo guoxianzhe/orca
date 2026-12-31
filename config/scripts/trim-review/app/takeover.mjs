@@ -129,28 +129,38 @@ const contents = async (o, T) => {
 }
 /** Prepares the new app's service copy with the app's own steps, but without its 20 s limit. */
 const seed = (ud) => prepare(join(ud, 'daemon-host/macos'))
-const prepare = (root) => {
+const tool = (c, a) =>
+  new Promise((resolve) => {
+    const p = spawn(c, a, { stdio: ['ignore', 'pipe', 'pipe'] }),
+      r = { stdout: '', stderr: '' }
+    for (const s of ['stdout', 'stderr']) {
+      p[s].on('data', (d) => (r[s] += d))
+    }
+    p.on('error', (e) => resolve({ ...r, status: -1, stderr: e.message }))
+    p.on('close', (status) => resolve({ ...r, status }))
+  })
+const prepare = async (root) => {
   const ms = {}
-  const run = (name, c, a) => {
+  const run = async (name, c, a) => {
     const t = Date.now(),
-      r = L.sh(c, a)
+      r = await tool(c, a)
     ms[name] = Date.now() - t
     need(r.status === 0, `${name} ${r.stderr}`)
     return `${r.stdout}\n${r.stderr}`
   }
   const source = join(L.APP, 'Contents/Helpers/Orca Agents.app')
   const hash = /^CDHash=([0-9a-f]+)$/m.exec(
-    run('cdhash', '/usr/bin/codesign', ['-dvvv', source])
+    await run('cdhash', '/usr/bin/codesign', ['-dvvv', source])
   )[1]
   const dir = join(root, `terminal-host-${hash}`, 'app.noindex')
   need(!fs.existsSync(dir), 'the copy exists already')
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const copy = join(dir, 'Orca Agents.app')
-  run('copy', '/bin/cp', ['-Rc', source, copy])
+  await run('copy', '/bin/cp', ['-Rc', source, copy])
   const wanted = /^designated => (.*)$/m.exec(
-    run('requirement', '/usr/bin/codesign', ['--display', '-r-', L.APP])
+    await run('requirement', '/usr/bin/codesign', ['--display', '-r-', L.APP])
   )[1]
-  run('verify', '/usr/bin/codesign', ['--verify', '--strict', '-R', `=${wanted}`, copy])
+  await run('verify', '/usr/bin/codesign', ['--verify', '--strict', '-R', `=${wanted}`, copy])
   return ms
 }
 const services = (ud) =>
@@ -426,7 +436,7 @@ async function session(kind) {
             e.install = L.install(second)
           }
           if (i === 1 && process.env.SEED === '1') {
-            e.seed = seed(o.ud)
+            e.seed = await seed(o.ud)
           }
           if (i === 1 && isBusy && process.arch !== 'arm64') {
             // The hosted Intel Mac can't start the app beside a flood; two of its four processors are kept busy instead.
@@ -506,6 +516,14 @@ async function session(kind) {
           )
           return (e.copyReadyBy = Date.now() - o.openedAt)
         })
+        if (isBusy && !n.besideLoad) {
+          await step(`open ${i}: the same check from outside the app, same load`, async () => {
+            n.besideLoad = { at: Date.now() }
+            return Object.assign(n.besideLoad, await prepare(join(L.LAB, `beside-${id}`)), {
+              end: Date.now()
+            })
+          })
+        }
       }
     }
     n.took = took
@@ -559,7 +577,7 @@ async function session(kind) {
     })
     if (first !== second) {
       // The same steps with nothing else running, to see which one uses the time.
-      n.alone = prepare(join(L.LAB, `alone-${id}`))
+      n.alone = await prepare(join(L.LAB, `alone-${id}`))
       say('NOTE', id, 'preparation alone, ms', j(n.alone))
     }
   } catch (e) {

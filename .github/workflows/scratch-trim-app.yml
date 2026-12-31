@@ -16,9 +16,9 @@ env:
     CHATLOG: 1.4.327-adhoc.202612290102,
     CHATFIX: 1.4.327-adhoc.202612290112,
     LATEST: 1.4.328,
-    TAKE: 1.4.328-adhoc.202612300313,
-    TAKE2: 1.4.328-adhoc.202612300314,
-    MAINUP: 1.4.328-adhoc.202612300315,
+    TAKE: 1.4.328-adhoc.202612300413,
+    TAKE2: 1.4.328-adhoc.202612300414,
+    MAINUP: 1.4.328-adhoc.202612300415,
     ORCA_TELEMETRY_DISABLED: '1',
     DO_NOT_TRACK: '1'
   }
@@ -55,7 +55,7 @@ jobs:
     strategy:
       {
         fail-fast: false,
-        max-parallel: 2,
+        max-parallel: 1,
         matrix: { job: '${{ fromJSON(needs.plan.outputs.jobs) }}' }
       }
     name: ${{ matrix.job.os }} ${{ matrix.job.script }} ${{ matrix.job.rounds }}
@@ -118,6 +118,7 @@ jobs:
           }
         run: |
           cd "$LAB/tool"
+          if [ "$RUNNER_OS" = macOS ] && [ $SCRIPT = takeover ]; then (sudo -n python3 -I "$LAB/tool/watch-codesign.py" "$OUT/codesign.jsonl" > "$OUT/codesign.err" 2>&1 < /dev/null &); fi
           for r in $ROUNDS; do
             set -- $KINDS; for _ in $(seq $((r % $#))); do x=$1; shift; set -- "$@" "$x"; done
             node $SCRIPT.mjs $r "$@" < /dev/null || true
