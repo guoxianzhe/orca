@@ -1,0 +1,30 @@
+name: scratch-trim-late
+on:
+  push:
+    branches: ['nwparker/scratch-trim-review']
+    paths: ['config/scripts/trim-review/late/go']
+permissions:
+  contents: read
+jobs:
+  late:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-11-arm, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: config/scripts/trim-review/late
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.24.0
+      - run: tar -xzf config/scripts/trim-review/late/late.tgz
+      - run: node late/old/proof.cjs "$PWD/late/old/worker-thread-child-process-entry.js" 4
+      - if: always()
+        run: node late/fix/proof.cjs "$PWD/late/fix/worker-thread-child-process-entry.js" 4

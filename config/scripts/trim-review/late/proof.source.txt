@@ -1,0 +1,56 @@
+setInterval(() => {}, 1000)
+import { Worker } from 'node:worker_threads'
+import { runProcess } from '@orca/process-host'
+import { WorkerThreadChildProcessHost, whenSpawnWorkerReady } from '@main/worker-thread-child-process/worker-thread-child-process'
+import { ChildProcessHelperTransport } from '@main/worker-thread-child-process/child-process-helper-transport'
+import { launchPlainProcessSpecOnPosixWorker, launchProcessSpecOnWindowsWorker } from '@main/git/command-runner/process-capture/process-spec-worker-launch'
+const entry = process.argv[2]!
+const win = process.platform === 'win32'
+const N = Number(process.argv[3] ?? 5)
+const node = (code: string) => ({ program: process.execPath, args: ['-e', code], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+const block = (ms: number) => { const e = Date.now() + ms; while (Date.now() < e) {} }
+const kid = (ms: number) => `require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},${ms})'],{stdio:'inherit'}).unref(); process.stdout.write('whole'); process.exitCode=113`
+const cases: [string, string, object, number, string][] = [
+  ['ended while stuck', `process.stdout.write('whole');process.exitCode=113`, {}, 2500, '113/null/false/5'],
+  ['3 MB, ended while stuck', `process.stdout.write('x'.repeat(3e6));process.exitCode=0`, { maxOutputBytes: 1e7 }, 2500, '0/null/false/3000000 or timeout'],
+  ['barrier, ended while stuck', `process.stdout.write('whole');process.exitCode=113`, { terminationBarrier: true }, 2500, '113/null/false/5'],
+  ['still running, stuck', `process.stdout.write('half');setInterval(()=>{},1e3)`, {}, 2500, 'timeout'],
+  ['still running', `process.stdout.write('half');setInterval(()=>{},1e3)`, {}, 0, 'timeout'],
+  ['ends with a code after our signal', `process.on('SIGTERM',()=>process.exit(3));process.stdout.write('half');setInterval(()=>{},1e3)`, {}, 0, 'timeout'],
+  ['ended, child holds the pipe 0.05 s past the limit', kid(1000), {}, 0, 'either'],
+  ['ended, child holds the pipe on', kid(9000), {}, 0, 'timeout'],
+  ['on time', `process.stdout.write('whole');process.exitCode=113`, {}, 0, '113/null/false/5']
+]
+const paths: [string, any][] = [['main', () => null]]
+const mk = (f: () => any) => new WorkerThreadChildProcessHost(f)
+const hosts: [string, WorkerThreadChildProcessHost][] = [['worker', mk(() => new Worker(entry))]]
+if (!win) hosts.push(['helper', mk(() => new ChildProcessHelperTransport(entry, () => {}))])
+void (async () => {
+  if (win) console.log('windows worker ready', await whenSpawnWorkerReady())
+  for (const [name, host] of win ? [] : hosts) {
+    console.log(name, 'ready', await host.whenReady())
+    paths.push([name, (spec: any, capture: any) => {
+      const l = win ? null : launchPlainProcessSpecOnPosixWorker(spec, capture, host)
+      if (!l && !win) throw new Error('not on ' + name)
+      return l
+    }])
+  }
+  if (win) paths.push(['worker', (spec: any, capture: any) => {
+    const l = launchProcessSpecOnWindowsWorker(spec, undefined, () => {}, true, capture)
+    if (!l) throw new Error('not on worker')
+    return l
+  }])
+  for (const [path, launch] of paths.slice(process.argv[4] ? 1 : 0)) for (const [name, code, extra, ms, want] of cases) {
+    win ? await whenSpawnWorkerReady() : await Promise.all(hosts.map(([, h]) => h.whenReady()))
+    const got: Record<string, number> = {}
+    for (let i = 0; i < (ms ? N : 2); i++) {
+      const p = runProcess({ ...node(code), timeoutMs: 1000, ...extra, ...(path === 'main' ? {} : { launch }) } as any)
+      if (ms) setTimeout(() => setImmediate(() => block(ms)), 30)
+      const r = await p
+      const k = `${r.code}/${r.signal}/${r.timedOut}/${r.stdout.length}${r.outputTruncated ? '/cut' : ''}`
+      got[k] = (got[k] ?? 0) + 1
+    }
+    console.log(`${path} | ${name} | want ${want} | ${JSON.stringify(got)}`)
+  }
+  process.exit(0)
+})()
