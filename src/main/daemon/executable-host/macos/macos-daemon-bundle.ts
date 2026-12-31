@@ -3,7 +3,7 @@ import { access, realpath, rename, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import { DEFAULT_PROCESS_TIMEOUT_MS, type ProcessResult } from '@orca/process-host/process-spec'
-import { buildOrcaInternalChildArgs } from '../../../../shared/runtime/orcad-internal-child'
+import { buildOrcaInternalChildArgs } from '#shared/runtime/orcad-internal-child'
 import { DAEMON_V8_FLAGS } from '../../launch/daemon-launched-child-spawn'
 import {
   inspectMacProcessCodeIdentity,

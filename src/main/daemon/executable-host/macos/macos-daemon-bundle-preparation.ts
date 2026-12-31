@@ -16,7 +16,7 @@ const BACKGROUND_COPY_TIMEOUT_MS = 5 * 60_000
 
 type EntryFileName = Parameters<typeof materializeMacDaemonBundle>[2]
 
-export type NodeDaemonStandby = {
+type NodeDaemonStandby = {
   /** Resolves to Node's copy once ready, or null; the Node launch reports any failure itself. */
   settled: () => Promise<macBundle.MacDaemonBundle | null>
   discard: () => Promise<void>
